@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مسح بطاقة الإنترنت</title>
+<style>
+body {
+  font-family: Arial,sans-serif;
+  text-align: center;
+  background: #f2f4f7;
+  padding: 20px;
+}
+.box {
+  background: white;
+  padding: 18px;
+  border-radius: 14px;
+  max-width: 420px;
+  margin: auto;
+}
+video {
+  width: 100%;
+  background: #222;
+  border-radius: 10px;
+}
+button {
+  padding: 12px 22px;
+  margin: 8px;
+  font-size: 17px;
+  border: 0;
+  border-radius: 8px;
+  background: #087bdb;
+  color: white;
+}
+#stop { background: #555; }
+#msg { color: #333; }
+</style>
+</head>
+<body>
+<div class="box">
+<h2>مسح بطاقة الإنترنت</h2>
+<p id="msg">اضغط تشغيل الكاميرا للبدء</p>
+<video id="camera" autoplay muted playsinline></video>
+<br>
+<button id="start">تشغيل الكاميرا</button>
+<button id="stop">إيقاف الكاميرا</button>
+</div>
+
+<script>
+const video = document.getElementById("camera");
+const msg = document.getElementById("msg");
+let stream = null;
+
+document.getElementById("start").onclick = async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: "environment" }
+      },
+      audio: false
+    });
+
+    video.srcObject = stream;
+    await video.play();
+    msg.textContent = "الكاميرا تعمل بنجاح";
+  } catch (e) {
+    msg.textContent = "تعذر تشغيل الكاميرا: " + e.name;
+  }
+};
+
+document.getElementById("stop").onclick = () => {
+  if (stream) {
+    stream.getTracks().forEach(track => track.stop());
+    stream = null;
+  }
+  video.srcObject = null;
+  msg.textContent = "تم إيقاف الكاميرا";
+};
+</script>
+</body>
+</html>
