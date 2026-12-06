@@ -3,147 +3,123 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>مسح بطاقة الإنترنت</title>
+<title></title>
 <style>
-body {
-  font-family: Arial,sans-serif;
-  text-align: center;
-  background: #f2f4f7;
-  padding: 20px;
-}
-.box {
-  background: white;
-  padding: 18px;
-  border-radius: 14px;
-  max-width: 420px;
-  margin: auto;
-}
-video {
-  width: 100%;
-  background: #222;
-  border-radius: 10px;
-}
-button {
-  padding: 12px 22px;
-  margin: 8px;
-  font-size: 17px;
-  border: 0;
-  border-radius: 8px;
-  background: #087bdb;
-  color: white;
-}
-#stop { background: #555; }
-#msg { color: #333; }
-#result {
-  direction: ltr;
-  overflow-wrap: anywhere;
-  background: #eef2f6;
-  padding: 12px;
-  border-radius: 8px;
-  display: none;
-  text-align: left;
-}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}
+video{width:100%;height:100%;object-fit:cover;display:block}
 </style>
 </head>
 <body>
-
-<div class="box">
-<h2>مسح بطاقة الإنترنت</h2>
-<p id="msg">اضغط تشغيل الكاميرا للبدء</p>
-
 <video id="camera" autoplay muted playsinline></video>
 
-<br>
-<button id="start">تشغيل الكاميرا</button>
-<button id="stop">إيقاف الكاميرا</button>
-
-<h3>نتيجة المسح</h3>
-<div id="result"></div>
-</div>
-
 <script>
-const video = document.getElementById("camera");
-const msg = document.getElementById("msg");
-const result = document.getElementById("result");
+(() => {
+  const video = document.getElementById("camera");
+  let stream = null;
+  let detector = null;
+  let scanning = false;
+  let sent = false;
 
-let stream = null;
-let detector = null;
-let scanning = false;
-let lastCode = "";
+  function stopCamera() {
+    scanning = false;
+    if (stream) {
+      stream.getTracks().forEach(track => track.stop());
+      stream = null;
+    }
+    video.srcObject = null;
+  }
 
-async function scanQR() {
-  if (!scanning || !stream) return;
+  function readCredentials(value) {
+    try {
+      const url = new URL(value);
 
-  try {
-    if (video.readyState >= 2) {
-      const codes = await detector.detect(video);
+      if (url.hostname.toLowerCase() !== "www.5g.com") return null;
+      if (url.pathname !== "/login") return null;
 
-      if (codes.length > 0) {
-        const value = codes[0].rawValue;
+      const username = url.searchParams.get("username");
+      const password = url.searchParams.get("password");
 
-        if (value && value !== lastCode) {
-          lastCode = value;
-          result.style.display = "block";
-          result.textContent = value;
-          msg.textContent = "تمت قراءة رمز QR بنجاح";
+      if (!username || password === null || password === "") return null;
+
+      return { username, password };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function scan() {
+    if (!scanning || sent) return;
+
+    try {
+      if (video.readyState >= 2) {
+        const codes = await detector.detect(video);
+
+        for (const code of codes) {
+          const credentials = readCredentials(code.rawValue);
+          if (!credentials) continue;
+
+          if (!window.opener) return;
+
+          const params = new URLSearchParams(window.location.search);
+          const parentOrigin = params.get("parentOrigin");
+
+          if (!parentOrigin) return;
+
+          let parentURL;
+          try {
+            parentURL = new URL(parentOrigin);
+          } catch (_) {
+            return;
+          }
+
+          if (parentURL.hostname.toLowerCase() !== "www.5g.com") return;
+          if (parentURL.protocol !== "http:" && parentURL.protocol !== "https:") return;
+          if (parentURL.origin !== parentOrigin) return;
+
+          sent = true;
+          window.opener.postMessage({
+            type: "HOTSPOT_QR_LOGIN",
+            username: credentials.username,
+            password: credentials.password
+          }, parentOrigin);
+
+          stopCamera();
+          window.close();
           return;
         }
       }
+    } catch (_) {}
+
+    if (scanning && !sent) setTimeout(scan, 200);
+  }
+
+  async function startCamera() {
+    try {
+      if (!("BarcodeDetector" in window) ||
+          !navigator.mediaDevices ||
+          !navigator.mediaDevices.getUserMedia) return;
+
+      detector = new BarcodeDetector({ formats: ["qr_code"] });
+
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false
+      });
+
+      video.srcObject = stream;
+      await video.play();
+
+      scanning = true;
+      scan();
+    } catch (_) {
+      stopCamera();
     }
-  } catch (e) {
-    console.log(e);
   }
 
-  if (scanning) {
-    setTimeout(scanQR, 250);
-  }
-}
-
-document.getElementById("start").onclick = async () => {
-  try {
-    if (!("BarcodeDetector" in window)) {
-      msg.textContent = "متصفحك لا يدعم قارئ QR المدمج";
-      return;
-    }
-
-    detector = new BarcodeDetector({
-      formats: ["qr_code"]
-    });
-
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: { ideal: "environment" }
-      },
-      audio: false
-    });
-
-    video.srcObject = stream;
-    await video.play();
-
-    lastCode = "";
-    result.style.display = "none";
-    scanning = true;
-
-    msg.textContent = "وجّه الكاميرا نحو رمز QR";
-    scanQR();
-
-  } catch (e) {
-    msg.textContent = "تعذر التشغيل: " + e.name;
-  }
-};
-
-document.getElementById("stop").onclick = () => {
-  scanning = false;
-
-  if (stream) {
-    stream.getTracks().forEach(track => track.stop());
-    stream = null;
-  }
-
-  video.srcObject = null;
-  msg.textContent = "تم إيقاف الكاميرا";
-};
+  window.addEventListener("pagehide", stopCamera);
+  startCamera();
+})();
 </script>
-
 </body>
 </html>
